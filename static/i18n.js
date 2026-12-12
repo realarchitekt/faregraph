@@ -54,6 +54,7 @@ const I18N = {
     planTrip: 'Reise planen', agentResults: 'Reisevorschläge', agentPlaceholder: 'Wähle eine Vorlage oder plane deine eigene Ostasien-Reise.',
     agentPlanning: 'Reise wird geplant …', agentNoPlans: 'Keine Reisepläne für dieses Budget und diesen Zeitraum gefunden.', agentInvalidDates: 'Das Ende des Reisezeitraums darf nicht vor dem Beginn liegen.',
     bookTrip: 'Diese Reise buchen', bookingTitle: 'Buchungs-Checkliste', bookOnAirline: 'Auf Airline-Website buchen ↗', legBooked: 'Gebucht', agentBookedCount: 'gebucht', copyTripPlan: 'Gesamten Reiseplan kopieren',
+    agentPrompt: 'Reise-Prompt (optional)', agentPromptPlaceholder: 'Ab Seoul, Inselhüpfen unter 320 €, 2 Stopps', agentStayIn: 'in',
     languageGerman: 'Deutsch', languageEnglish: 'English'
   },
   en: {
@@ -111,6 +112,7 @@ const I18N = {
     planTrip: 'Plan my trip', agentResults: 'Suggested itineraries', agentPlaceholder: 'Pick a preset or plan your own East Asia trip.',
     agentPlanning: 'Planning your trip …', agentNoPlans: 'No itineraries found for this budget and travel window.', agentInvalidDates: 'The end of the travel window must not be before its start.',
     bookTrip: 'Book this trip', bookingTitle: 'Booking checklist', bookOnAirline: 'Book on Airline ↗', legBooked: 'Booked', agentBookedCount: 'booked', copyTripPlan: 'Copy full trip plan',
+    agentPrompt: 'Trip prompt (optional)', agentPromptPlaceholder: 'From Seoul, island hop under €320, 2 stops', agentStayIn: 'in',
     languageGerman: 'German', languageEnglish: 'English'
   }
 };
