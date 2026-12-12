@@ -268,7 +268,7 @@ function agentRouteMap(p){
   const W=320,H=170,P=26;
   let lons=pts.map(c=>+c.lon),lats=pts.map(c=>+c.lat),minLon=Math.min(...lons),maxLon=Math.max(...lons),minLat=Math.min(...lats),maxLat=Math.max(...lats);
   let x=c=>P+(maxLon===minLon?.5:(+c.lon-minLon)/(maxLon-minLon))*(W-2*P),y=c=>P+(maxLat===minLat?.5:(maxLat-+c.lat)/(maxLat-minLat))*(H-2*P);
-  let code=c=>c.code||c.airport||c.iata||'';
+  let code=c=>c.code||c.airport||'';
   let hl=c=>{let h=(p.city_highlights||[]).find(v=>v&&v.airport===code(c));return h?.highlight||c.highlight||''};
   let arcs=pts.slice(1).map((c,k)=>{let a=pts[k],x1=x(a),y1=y(a),x2=x(c),y2=y(c),mx=(x1+x2)/2,my=(y1+y2)/2,dx=x2-x1,dy=y2-y1;return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} Q${(mx-dy*.18).toFixed(1)} ${(my+dx*.18).toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="#3d8bfd" stroke-width="1.4" stroke-dasharray="5 4" opacity=".8"/>`}).join('');
   let dots=pts.map((c,k)=>{let px=x(c).toFixed(1),py=y(c).toFixed(1),tip=`${c.city||code(c)}${hl(c)?' — '+hl(c):''}`;return `<g><title>${tip}</title><circle cx="${px}" cy="${py}" r="7" fill="#37d6b0"/><text x="${px}" y="${py}" text-anchor="middle" dominant-baseline="central" font-size="9" font-weight="700" fill="#04130f">${k+1}</text><text x="${px}" y="${(+py+16).toFixed(1)}" text-anchor="middle" font-size="9" fill="#90a1b9">${code(c)}</text></g>`}).join('');
