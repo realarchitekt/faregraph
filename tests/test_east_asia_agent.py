@@ -76,6 +76,37 @@ def test_agent_plan_booking_urls_present():
         for leg in it["legs"]:
             assert leg.get("booking_url")
 
+
+def test_agent_plan_legs_have_deep_links_and_itineraries_have_route_coords():
+    body = {
+        "origin": "NRT",
+        "start_date": "2026-07-01",
+        "end_date": "2026-07-08",
+        "budget_eur": 400.0,
+        "stops": 2,
+        "theme": "any",
+    }
+    r = client.post("/api/agent/plan", json=body)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["itineraries"]
+    it = data["itineraries"][0]
+    # route_coords present, ordered along cities, with valid lat/lon
+    assert "route_coords" in it
+    assert len(it["route_coords"]) == len(it["cities"])
+    for coord in it["route_coords"]:
+        assert "airport" in coord and "city" in coord
+        assert "lat" in coord and "lon" in coord
+        assert isinstance(coord["lat"], (int, float))
+        assert isinstance(coord["lon"], (int, float))
+    # deep_link_url present on every leg, booking_url untouched
+    for leg in it["legs"]:
+        assert "deep_link_url" in leg
+        assert leg["deep_link_url"].startswith("https://www.google.com/travel/flights?q=Flights+from+")
+        leg_date = leg["departure_time"][:10]
+        assert f"+to+{leg['destination']}+on+{leg_date}" in leg["deep_link_url"]
+        assert leg.get("booking_url")
+
 def test_parse_agent_prompt():
     from app.main import _parse_agent_prompt
     parsed = _parse_agent_prompt("From Seoul, island hop under 320 eur, 2 stops")

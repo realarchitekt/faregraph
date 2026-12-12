@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
 
-from .providers import fetch_offers, fetch_provider_airports
+from .providers import fetch_offers, fetch_provider_airports, EAST_ASIA_HUBS
 
 
 DATABASE_URL = os.getenv("DATABASE_URL", "postgresql://faregraph:faregraph-local@localhost:5432/faregraph")
@@ -1451,11 +1451,13 @@ def agent_plan(plan: AgentPlan):
             cand.sort(key=lambda o: o["price"])
             o = cand[0]
             # stay_hours: time between this leg's arrival and next leg's departure (estimate 18h)
+            leg_date = o["departure_time"].isoformat()[:10]
             legs.append({
                 "provider": o["provider"], "airline": o["airline"], "flight_number": o["flight_number"],
                 "origin": o["origin"], "destination": o["destination"],
                 "departure_time": o["departure_time"].isoformat(), "arrival_time": o["arrival_time"].isoformat(),
                 "price": o["price"], "currency": o["currency"], "booking_url": o["booking_url"],
+                "deep_link_url": f"https://www.google.com/travel/flights?q=Flights+from+{o['origin']}+to+{o['destination']}+on+{leg_date}",
             })
             total += o["price"]
             hours += (o["arrival_time"] - o["departure_time"]).total_seconds() / 3600.0
@@ -1480,6 +1482,15 @@ def agent_plan(plan: AgentPlan):
                 "currency": "EUR",
                 "total_flight_hours": round(hours, 2),
                 "cities": cities,
+                "route_coords": [
+                    {
+                        "airport": c,
+                        "city": EAST_ASIA_HUBS[c][1],
+                        "lat": EAST_ASIA_HUBS[c][4],
+                        "lon": EAST_ASIA_HUBS[c][5],
+                    }
+                    for c in cities if c in EAST_ASIA_HUBS
+                ],
                 "city_highlights": highlights,
                 "stay_hours": stay_hours,
                 "legs": legs,
