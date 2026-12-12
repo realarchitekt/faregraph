@@ -75,3 +75,38 @@ def test_agent_plan_booking_urls_present():
     for it in data["itineraries"]:
         for leg in it["legs"]:
             assert leg.get("booking_url")
+
+def test_parse_agent_prompt():
+    from app.main import _parse_agent_prompt
+    parsed = _parse_agent_prompt("From Seoul, island hop under 320 eur, 2 stops")
+    assert parsed.get("origin") == "ICN"
+    assert parsed.get("budget_eur") == 320.0
+    assert parsed.get("theme") == "island_hop"
+    assert parsed.get("stops") == 2
+
+    parsed2 = _parse_agent_prompt("Tokyo ramen tour 250 euro 3 cities")
+    assert parsed2.get("origin") == "NRT"
+    assert parsed2.get("budget_eur") == 250.0
+    assert parsed2.get("theme") == "neon_food"
+    assert parsed2.get("stops") == 3
+
+
+def test_city_highlights_and_stay_hours():
+    body = {
+        "origin": "NRT",
+        "start_date": "2026-07-01",
+        "end_date": "2026-07-08",
+        "budget_eur": 400.0,
+        "stops": 2,
+        "theme": "any",
+    }
+    r = client.post("/api/agent/plan", json=body)
+    assert r.status_code == 200
+    data = r.json()
+    assert data["itineraries"]
+    it = data["itineraries"][0]
+    assert "city_highlights" in it
+    assert "stay_hours" in it
+    assert len(it["city_highlights"]) == len(it["cities"])
+    for h in it["city_highlights"]:
+        assert "airport" in h and "city" in h and "highlight" in h

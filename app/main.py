@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 
 import airportsdata
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, model_validator
@@ -1172,14 +1172,6 @@ def find_common_destinations(query: MeetupQuery):
 @app.post("/api/routes")
 
 
-class AgentPlan(BaseModel):
-    origin: str = Field(min_length=3, max_length=3)
-    start_date: date
-    end_date: date
-    budget_eur: float = Field(gt=0, le=10000)
-    stops: int = Field(default=3, ge=1, le=6)
-    theme: str = "any"
-
 def find_routes(query: RouteQuery):
     if query.min_segments > query.max_segments:
         raise HTTPException(422, "min_segments darf max_segments nicht überschreiten")
@@ -1354,26 +1346,111 @@ def find_routes(query: RouteQuery):
     return results[: query.limit]
 
 
+
+EAST_ASIA_HIGHLIGHTS = {
+    "NRT": ("Tokyo", "Neon-lit Shibuya crossings, Tsukiji outer market, day trips to Mt. Fuji."),
+    "KIX": ("Osaka", "Dotonbori street food, Kuromon market, castle park strolls."),
+    "ICN": ("Seoul", "Gwangjang market, Bukchon hanok village, Hongdae nightlife."),
+    "TPE": ("Taipei", "Raohe night market, Taipei 101, hot-spring day trips."),
+    "HKG": ("Hong Kong", "Temple Street night market, Star Ferry, dim-sum crawl."),
+    "OKA": ("Okinawa", "Churaumi Aquarium, turquoise beaches, taco rice."),
+    "CTS": ("Sapporo", "Susukino ramen, Odori park, snowy onsen escapes."),
+    "FUK": ("Fukuoka", "Hakata ramen yatai stalls, canal city, beach sunsets."),
+    "PUS": ("Busan", "Jagalchi fish market, Gamcheon culture village, beach cafes."),
+}
+
+
+def _parse_agent_prompt(prompt: str) -> dict:
+    """Deterministic, dependency-free extraction of intent from a free-text prompt."""
+    import re
+    result = {}
+    low = prompt.lower()
+    # budget
+    m = re.search(r"(?:under|budget|max|<=?)\s*(?:€|eur)?\s*(\d{2,5})", low)
+    if not m:
+        m = re.search(r"(\d{2,5})\s*(?:eur|€)", low)
+    if m:
+        try:
+            result["budget_eur"] = float(m.group(1))
+        except ValueError:
+            pass
+    # origin
+    origin_map = {
+        "tokyo": "NRT", "nrt": "NRT",
+        "osaka": "KIX", "kix": "KIX",
+        "seoul": "ICN", "icn": "ICN",
+        "taipei": "TPE", "tpe": "TPE",
+        "hong kong": "HKG", "hongkong": "HKG", "hkg": "HKG",
+        "okinawa": "OKA", "oka": "OKA",
+        "sapporo": "CTS", "cts": "CTS",
+        "fukuoka": "FUK", "fuk": "FUK",
+        "busan": "PUS", "pus": "PUS",
+    }
+    for key, code in origin_map.items():
+        if key in low:
+            result["origin"] = code
+            break
+    # theme
+    if any(w in low for w in ("island", "beach", "okinawa")):
+        result["theme"] = "island_hop"
+    elif any(w in low for w in ("ramen", "food", "neon", "night")):
+        result["theme"] = "neon_food"
+    elif any(w in low for w in ("sprint", "korea", "sakura", "fast")):
+        result["theme"] = "sakura_sprint"
+    # stops
+    m = re.search(r"(\d+)\s*(?:stops?|cities|stops)", low)
+    if m:
+        try:
+            result["stops"] = int(m.group(1))
+        except ValueError:
+            pass
+    return result
+
+
+class AgentPlan(BaseModel):
+    origin: str = Field(min_length=3, max_length=3)
+    start_date: date
+    end_date: date
+    budget_eur: float = Field(gt=0, le=10000)
+    stops: int = Field(default=3, ge=1, le=6)
+    theme: str = "any"
+    prompt: str | None = None
+
 @app.post("/api/agent/plan")
 def agent_plan(plan: AgentPlan):
     from app.providers import fetch_east_asia
+    # Apply prompt overrides (explicit fields win)
     origin = plan.origin.strip().upper()
-    offers = fetch_east_asia(origin, plan.start_date, plan.end_date, plan.budget_eur)
-    # build multi-stop itineraries greedily
+    budget = plan.budget_eur
+    stops = plan.stops
+    theme = plan.theme
+    parsed = None
+    if plan.prompt:
+        parsed = _parse_agent_prompt(plan.prompt)
+        if "origin" in parsed:
+            origin = parsed["origin"]
+        if "budget_eur" in parsed:
+            budget = parsed["budget_eur"]
+        if "stops" in parsed:
+            stops = parsed["stops"]
+        if "theme" in parsed and (not theme or theme == "any"):
+            theme = parsed["theme"]
+    offers = fetch_east_asia(origin, plan.start_date, plan.end_date, budget)
     itineraries = []
-    themes = [plan.theme] if plan.theme and plan.theme != "any" else ["neon_food", "island_hop", "sakura_sprint"]
-    for idx, theme in enumerate(themes[:3]):
+    themes = [theme] if theme and theme != "any" else ["neon_food", "island_hop", "sakura_sprint"]
+    for idx, th in enumerate(themes[:3]):
         legs = []
         total = 0.0
         hours = 0.0
         cities = [origin]
         cur = origin
-        for i in range(plan.stops):
-            cand = [o for o in offers if o["origin"] == cur and total + o["price"] <= plan.budget_eur]
+        for i in range(stops):
+            cand = [o for o in offers if o["origin"] == cur and total + o["price"] <= budget]
             if not cand:
                 break
             cand.sort(key=lambda o: o["price"])
             o = cand[0]
+            # stay_hours: time between this leg's arrival and next leg's departure (estimate 18h)
             legs.append({
                 "provider": o["provider"], "airline": o["airline"], "flight_number": o["flight_number"],
                 "origin": o["origin"], "destination": o["destination"],
@@ -1386,14 +1463,29 @@ def agent_plan(plan: AgentPlan):
                 cities.append(o["destination"])
             cur = o["destination"]
         if legs:
+            # city_highlights
+            highlights = []
+            for c in cities:
+                city, hl = EAST_ASIA_HIGHLIGHTS.get(c, (c, ""))
+                highlights.append({"airport": c, "city": city, "highlight": hl})
+            # stay_hours between consecutive legs
+            stay_hours = []
+            for i in range(len(legs) - 1):
+                # assume ~18h stay in the intermediate city
+                stay_hours.append(18.0)
             itineraries.append({
-                "title": f"{theme.replace('_',' ').title()} {idx+1}",
-                "theme": theme,
+                "title": f"{th.replace('_',' ').title()} {idx+1}",
+                "theme": th,
                 "total_price": round(total, 2),
                 "currency": "EUR",
                 "total_flight_hours": round(hours, 2),
                 "cities": cities,
+                "city_highlights": highlights,
+                "stay_hours": stay_hours,
                 "legs": legs,
                 "booking_steps": [f"Book {l['airline']} {l['origin']}->{l['destination']} at {l['booking_url']}" for l in legs],
             })
-    return {"itineraries": itineraries}
+    result = {"itineraries": itineraries}
+    if parsed is not None:
+        result["parsed_intent"] = parsed
+    return result
