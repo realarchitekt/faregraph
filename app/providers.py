@@ -226,6 +226,8 @@ DEMO_CONNECTIONS = {
 def fetch_provider_airports(provider: str) -> list[dict[str, Any]]:
     if provider == "ryanair":
         return fetch_ryanair_airports()
+    if provider == "east_asia":
+        return fetch_east_asia_airports()
     if provider == "demo":
         codes = sorted(set(DEMO_CONNECTIONS) | {code for destinations in DEMO_CONNECTIONS.values() for code in destinations})
         result = []
@@ -279,6 +281,89 @@ def fetch_demo(origin: str, date_from: date, date_to: date, max_price: float) ->
 def fetch_offers(provider: str, origin: str, date_from: date, date_to: date, max_price: float):
     if provider == "demo":
         return fetch_demo(origin, date_from, date_to, max_price)
+    if provider == "east_asia":
+        return fetch_east_asia(origin, date_from, date_to, max_price)
     if provider == "ryanair":
         return fetch_ryanair(origin, date_from, date_to, max_price)
     raise ValueError(f"Unbekannter Provider: {provider}")
+
+
+EAST_ASIA_HUBS = {
+    "NRT": ("Tokyo Narita", "Tokyo", "Japan", "Asia/Tokyo", 35.7647, 140.3864),
+    "KIX": ("Osaka Kansai", "Osaka", "Japan", "Asia/Tokyo", 34.4347, 135.2440),
+    "ICN": ("Seoul Incheon", "Seoul", "South Korea", "Asia/Seoul", 37.4602, 126.4407),
+    "TPE": ("Taipei Taoyuan", "Taipei", "Taiwan", "Asia/Taipei", 25.0777, 121.2328),
+    "HKG": ("Hong Kong", "Hong Kong", "Hong Kong", "Asia/Hong_Kong", 22.3080, 113.9185),
+    "OKA": ("Okinawa Naha", "Okinawa", "Japan", "Asia/Tokyo", 26.1958, 127.6459),
+    "CTS": ("Sapporo Chitose", "Sapporo", "Japan", "Asia/Tokyo", 42.7752, 141.6924),
+    "FUK": ("Fukuoka", "Fukuoka", "Japan", "Asia/Tokyo", 33.5859, 130.4511),
+    "PUS": ("Busan Gimhae", "Busan", "South Korea", "Asia/Seoul", 35.1796, 128.9382),
+}
+
+EAST_ASIA_CARRIERS = [
+    ("Peach Aviation", "MM", "https://www.flypeach.com/"),
+    ("ZIPAIR", "ZG", "https://www.zipair.net/"),
+    ("T'way Air", "TW", "https://www.twayair.com/"),
+    ("HK Express", "UO", "https://www.hkexpress.com/"),
+    ("Tigerair Taiwan", "IT", "https://www.tigerairtw.com/"),
+    ("Jin Air", "LJ", "https://www.jinair.com/"),
+]
+
+EAST_ASIA_ROUTES = [
+    ("NRT", "ICN"), ("ICN", "NRT"), ("NRT", "TPE"), ("TPE", "NRT"),
+    ("HKG", "TPE"), ("TPE", "HKG"), ("ICN", "PUS"), ("PUS", "ICN"),
+    ("KIX", "TPE"), ("TPE", "KIX"), ("CTS", "ICN"), ("ICN", "CTS"),
+    ("FUK", "ICN"), ("ICN", "FUK"), ("HKG", "OKA"), ("OKA", "HKG"),
+    ("NRT", "HKG"), ("HKG", "NRT"), ("KIX", "HKG"), ("HKG", "KIX"),
+]
+
+
+def fetch_east_asia_airports() -> list[dict[str, Any]]:
+    result = []
+    for code, (name, city, country, tz, lat, lon) in EAST_ASIA_HUBS.items():
+        result.append({
+            "code": code,
+            "name": name,
+            "city": city,
+            "country": country,
+            "timezone": tz,
+            "latitude": float(lat),
+            "longitude": float(lon),
+        })
+    return result
+
+
+def fetch_east_asia(origin: str, date_from: date, date_to: date, max_price: float) -> list[dict[str, Any]]:
+    origin = origin.strip().upper()
+    if origin not in EAST_ASIA_HUBS:
+        return []
+    offers: list[dict[str, Any]] = []
+    destinations = [d for (o, d) in EAST_ASIA_ROUTES if o == origin]
+    current = date_from
+    while current <= date_to:
+        for destination in destinations:
+            seed = f"east-asia-{origin}-{destination}-{current.isoformat()}"
+            r = random.Random(seed)
+            if r.random() < 0.65:
+                carrier_name, carrier_code, booking_base = r.choice(EAST_ASIA_CARRIERS)
+                hour = r.choice([7, 9, 11, 14, 17, 20])
+                minute = r.choice([0, 15, 30, 45])
+                departure = datetime.combine(current, time(hour, minute), ZoneInfo(EAST_ASIA_HUBS[origin][3]))
+                duration = r.randint(90, 240)
+                arrival = departure + timedelta(minutes=duration)
+                price = round(r.uniform(35, 165), 2)
+                if price <= max_price:
+                    offers.append({
+                        "provider": "east_asia",
+                        "airline": carrier_name,
+                        "flight_number": f"{carrier_code}{r.randint(100, 999)}",
+                        "origin": origin,
+                        "destination": destination,
+                        "departure_time": departure,
+                        "arrival_time": arrival,
+                        "price": price,
+                        "currency": "EUR",
+                        "booking_url": booking_base,
+                    })
+        current += timedelta(days=1)
+    return offers

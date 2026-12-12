@@ -200,7 +200,7 @@ class JobCreate(BaseModel):
     max_price_per_leg: float = Field(default=80, gt=0, le=1000)
     max_destinations_per_node: int = Field(default=12, ge=1, le=50)
     max_airport_transfer_km: float = Field(default=0, ge=0, le=5000)
-    provider: Literal["demo", "ryanair"] = "ryanair"
+    provider: Literal["demo", "ryanair", "east_asia"] = "ryanair"
 
     @model_validator(mode="after")
     def validate_dates(self):
@@ -681,8 +681,8 @@ def nearby_provider_airports(codes: str, radius_km: float = 150, provider: str =
         raise HTTPException(400, "Bitte mindestens einen dreistelligen IATA-Code eingeben")
     if radius_km <= 0 or radius_km > 1000:
         raise HTTPException(400, "Der Radius muss zwischen 1 und 1000 km liegen")
-    if provider != "ryanair":
-        raise HTTPException(400, "Nahe Startflughäfen werden derzeit für Ryanair angeboten")
+    if provider not in ("ryanair", "east_asia"):
+        raise HTTPException(400, "Nahe Startflughäfen werden derzeit für Ryanair und East Asia angeboten")
 
     origin_info = []
     for code in origins:
@@ -1170,6 +1170,16 @@ def find_common_destinations(query: MeetupQuery):
 
 
 @app.post("/api/routes")
+
+
+class AgentPlan(BaseModel):
+    origin: str = Field(min_length=3, max_length=3)
+    start_date: date
+    end_date: date
+    budget_eur: float = Field(gt=0, le=10000)
+    stops: int = Field(default=3, ge=1, le=6)
+    theme: str = "any"
+
 def find_routes(query: RouteQuery):
     if query.min_segments > query.max_segments:
         raise HTTPException(422, "min_segments darf max_segments nicht überschreiten")
@@ -1342,3 +1352,48 @@ def find_routes(query: RouteQuery):
         walk([], start, None, 0.0, {start}, {start} & required_visits, None)
     results.sort(key=lambda route: (route["total_price"], route["trip_duration_minutes"]))
     return results[: query.limit]
+
+
+@app.post("/api/agent/plan")
+def agent_plan(plan: AgentPlan):
+    from app.providers import fetch_east_asia
+    origin = plan.origin.strip().upper()
+    offers = fetch_east_asia(origin, plan.start_date, plan.end_date, plan.budget_eur)
+    # build multi-stop itineraries greedily
+    itineraries = []
+    themes = [plan.theme] if plan.theme and plan.theme != "any" else ["neon_food", "island_hop", "sakura_sprint"]
+    for idx, theme in enumerate(themes[:3]):
+        legs = []
+        total = 0.0
+        hours = 0.0
+        cities = [origin]
+        cur = origin
+        for i in range(plan.stops):
+            cand = [o for o in offers if o["origin"] == cur and total + o["price"] <= plan.budget_eur]
+            if not cand:
+                break
+            cand.sort(key=lambda o: o["price"])
+            o = cand[0]
+            legs.append({
+                "provider": o["provider"], "airline": o["airline"], "flight_number": o["flight_number"],
+                "origin": o["origin"], "destination": o["destination"],
+                "departure_time": o["departure_time"].isoformat(), "arrival_time": o["arrival_time"].isoformat(),
+                "price": o["price"], "currency": o["currency"], "booking_url": o["booking_url"],
+            })
+            total += o["price"]
+            hours += (o["arrival_time"] - o["departure_time"]).total_seconds() / 3600.0
+            if o["destination"] not in cities:
+                cities.append(o["destination"])
+            cur = o["destination"]
+        if legs:
+            itineraries.append({
+                "title": f"{theme.replace('_',' ').title()} {idx+1}",
+                "theme": theme,
+                "total_price": round(total, 2),
+                "currency": "EUR",
+                "total_flight_hours": round(hours, 2),
+                "cities": cities,
+                "legs": legs,
+                "booking_steps": [f"Book {l['airline']} {l['origin']}->{l['destination']} at {l['booking_url']}" for l in legs],
+            })
+    return {"itineraries": itineraries}
